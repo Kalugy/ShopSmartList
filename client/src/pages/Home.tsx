@@ -1,5 +1,9 @@
 import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { isUnauthorizedError } from "@/lib/authUtils";
 import { ShoppingItemCard } from "@/components/ShoppingItemCard";
 import { AddItemDialog } from "@/components/AddItemDialog";
 import { EditItemDialog } from "@/components/EditItemDialog";
@@ -8,111 +12,183 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { LogOut, ShoppingBag } from "lucide-react";
-import { type ShoppingItem, type InsertShoppingItem, CATEGORIES } from "@shared/schema";
-
-// todo: remove mock functionality - replace with real API calls
-const mockItems: ShoppingItem[] = [
-  {
-    id: "1",
-    userId: "user1",
-    name: "Chicken Breast",
-    category: CATEGORIES.PROTEIN,
-    completed: false,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-  {
-    id: "2",
-    userId: "user1",
-    name: "Greek Yogurt",
-    category: CATEGORIES.PROTEIN,
-    completed: true,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-  {
-    id: "3",
-    userId: "user1",
-    name: "Whole Wheat Bread",
-    category: CATEGORIES.GROCERIES,
-    completed: false,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-  {
-    id: "4",
-    userId: "user1",
-    name: "Spinach",
-    category: CATEGORIES.VEGETABLES,
-    completed: false,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-  {
-    id: "5",
-    userId: "user1",
-    name: "Bananas",
-    category: CATEGORIES.FRUITS,
-    completed: false,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-];
+import { type ShoppingItem, type InsertShoppingItem } from "@shared/schema";
 
 export default function Home() {
   const { user } = useAuth();
-  const [items, setItems] = useState<ShoppingItem[]>(mockItems); // todo: remove mock functionality
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<ShoppingItem | null>(null);
 
-  // todo: remove mock functionality - replace with real API calls
+  // Fetch shopping items
+  const { data: items = [], isLoading } = useQuery<ShoppingItem[]>({
+    queryKey: ["/api/shopping-items"],
+    enabled: !!user,
+  });
+
+  // Create item mutation
+  const createItemMutation = useMutation({
+    mutationFn: async (newItem: InsertShoppingItem) => {
+      return await apiRequest("POST", "/api/shopping-items", newItem);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/shopping-items"] });
+      toast({
+        title: "Success",
+        description: "Item added to your shopping list!",
+      });
+    },
+    onError: (error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized", 
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Error",
+        description: "Failed to add item. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Update item mutation
+  const updateItemMutation = useMutation({
+    mutationFn: async ({ id, updates }: { id: string; updates: Partial<InsertShoppingItem> }) => {
+      return await apiRequest("PATCH", `/api/shopping-items/${id}`, updates);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/shopping-items"] });
+      toast({
+        title: "Success",
+        description: "Item updated successfully!",
+      });
+    },
+    onError: (error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Error",
+        description: "Failed to update item. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Toggle complete mutation
+  const toggleCompleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      return await apiRequest("PATCH", `/api/shopping-items/${id}/toggle`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/shopping-items"] });
+    },
+    onError: (error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Error",
+        description: "Failed to update item. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Delete item mutation
+  const deleteItemMutation = useMutation({
+    mutationFn: async (id: string) => {
+      return await apiRequest("DELETE", `/api/shopping-items/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/shopping-items"] });
+      toast({
+        title: "Success",
+        description: "Item removed from your shopping list!",
+      });
+    },
+    onError: (error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Error",
+        description: "Failed to delete item. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
   const handleAddItem = (newItem: InsertShoppingItem) => {
-    const item: ShoppingItem = {
-      id: Date.now().toString(),
-      userId: user?.id || "user1",
-      name: newItem.name,
-      category: newItem.category,
-      completed: newItem.completed || false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-    setItems(prev => [...prev, item]);
-    console.log('Added item:', item);
+    createItemMutation.mutate(newItem);
   };
 
-  // todo: remove mock functionality - replace with real API calls
   const handleToggleComplete = (id: string) => {
-    setItems(prev => prev.map(item => 
-      item.id === id ? { ...item, completed: !item.completed } : item
-    ));
-    console.log('Toggled item:', id);
+    toggleCompleteMutation.mutate(id);
   };
 
-  // todo: remove mock functionality - replace with real API calls
   const handleUpdateItem = (id: string, updates: Partial<InsertShoppingItem>) => {
-    setItems(prev => prev.map(item => 
-      item.id === id ? { ...item, ...updates, updatedAt: new Date() } : item
-    ));
-    console.log('Updated item:', id, updates);
+    updateItemMutation.mutate({ id, updates });
   };
 
-  // todo: remove mock functionality - replace with real API calls
   const handleDeleteItem = (id: string) => {
-    setItems(prev => prev.filter(item => item.id !== id));
-    console.log('Deleted item:', id);
+    deleteItemMutation.mutate(id);
   };
 
   const filteredItems = selectedCategory 
-    ? items.filter(item => item.category === selectedCategory)
+    ? items.filter((item: ShoppingItem) => item.category === selectedCategory)
     : items;
 
-  const itemCounts = items.reduce((acc, item) => {
+  const itemCounts = items.reduce((acc: Record<string, number>, item: ShoppingItem) => {
     acc[item.category] = (acc[item.category] || 0) + 1;
     return acc;
-  }, {} as Record<string, number>);
+  }, {});
 
-  const completedCount = filteredItems.filter(item => item.completed).length;
+  const completedCount = filteredItems.filter((item: ShoppingItem) => item.completed).length;
   const totalCount = filteredItems.length;
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center">
+          <ShoppingBag className="h-8 w-8 mx-auto text-primary mb-4 animate-pulse" />
+          <p className="text-muted-foreground">Loading your shopping list...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -140,7 +216,6 @@ export default function Home() {
                   variant="ghost"
                   size="sm"
                   onClick={() => {
-                    console.log('Logout triggered'); // todo: remove mock functionality
                     window.location.href = "/api/logout";
                   }}
                   data-testid="button-logout"
@@ -193,14 +268,14 @@ export default function Home() {
             </div>
           ) : (
             filteredItems
-              .sort((a, b) => {
+              .sort((a: ShoppingItem, b: ShoppingItem) => {
                 // Sort by completion status (incomplete first), then by creation date
                 if (a.completed !== b.completed) {
                   return a.completed ? 1 : -1;
                 }
                 return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
               })
-              .map((item) => (
+              .map((item: ShoppingItem) => (
                 <ShoppingItemCard
                   key={item.id}
                   item={item}
